@@ -1,0 +1,55 @@
+def latest = 0
+def errorMessage = ""
+
+try {
+    def command = [
+        "aws",
+        "ecr",
+        "describe-images",
+        "--repository-name", "surya/app1",
+        "--region", "ap-southeast-2",
+        "--query", "imageDetails[].imageTags[]",
+        "--output", "text"
+    ]
+
+    def process = new ProcessBuilder(command)
+        .redirectErrorStream(true)
+        .start()
+
+    def output = process.inputStream.text
+    def exitCode = process.waitFor()
+
+    if (exitCode == 0) {
+
+        def tags = output.split(/\s+/)
+            .findAll { it ==~ /^\d+$/ }
+            .collect { it.toInteger() }
+
+        latest = tags ? tags.max() : 0
+
+    } else {
+        errorMessage = "AWS error: ${output}"
+    }
+
+} catch (Exception e) {
+    errorMessage = e.toString()
+}
+
+def next = latest + 1
+
+return """
+<div style="padding:10px">
+
+    <p><b>Latest ECR Image Tag:</b> ${latest}</p>
+
+    <label><b>Enter Next Image Tag:</b></label>
+
+    <input name="value"
+           type="text"
+           value="${next}"
+           class="setting-input"/>
+
+    <p style="color:red">${errorMessage}</p>
+
+</div>
+"""
