@@ -1,0 +1,102 @@
+pipeline {
+    agent any
+    options {
+        disableConcurrentBuilds()
+    }
+       environment {
+        AWS_REGION = 'ap-southeast-2'
+        AWS_ACCOUNT_ID = '506318770726'
+        ECR_REPOSITORY = 'surya/app1'
+
+        ECR_REGISTRY = "${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+        ECR_IMAGE = "${ECR_REGISTRY}/${ECR_REPOSITORY}"
+    }
+   
+    stages {
+        stage('Initialize Image Tag') {
+    steps {
+        script {
+            def rawTag = params.NEXT_IMAGE_TAG?.toString()?.trim()
+
+            echo "Raw received tag: [${rawTag}]"
+
+            // Remove trailing commas and whitespace
+            def selectedTag = rawTag?.replaceAll(/,+$/, '')?.trim()
+
+            if (!selectedTag || !(selectedTag ==~ /^[0-9]+$/)) {
+                error("Invalid image tag received: ${rawTag}")
+            }
+
+            env.IMAGE_TAG = selectedTag
+
+            echo "Selected Docker image tag: ${env.IMAGE_TAG}"
+        }
+    }
+}
+        stage('Git Clone') {
+            steps {
+                git branch: 'main', url: 'https://github.com/theshubhamgour/jenkins-tutorial.git'
+            }
+        }
+            stage('Compile') {
+            steps {
+                dir('4-python-jenkins-docker-app') {
+                sh  'python3 -m py_compile app.py'
+                 }
+            }
+        }
+            stage('Unit Test') {
+             steps {
+                dir('4-python-jenkins-docker-app') {
+                sh  'python3 -m unittest discover tests'
+                 }
+            }
+        }
+        stage('Docker Build') {
+            steps {
+                dir('4-python-jenkins-docker-app') {
+                    sh ' DOCKER_BUILDKIT=1 docker build  --provenance=false -t myapp:${IMAGE_TAG} .'
+                }
+            }
+        }
+            
+        stage('Login to AWS ECR') {
+            steps {
+                sh '''
+                    aws ecr get-login-password \
+                    --region ${AWS_REGION} |
+                    docker login \
+                    --username AWS \
+                    --password-stdin ${ECR_REGISTRY}
+                '''
+            }
+        }
+        stage('Tag Docker Image') {
+            steps {
+                sh '''
+                    docker tag myapp:${IMAGE_TAG} \
+                    ${ECR_IMAGE}:${IMAGE_TAG}
+
+                  '''
+            }
+        }
+
+        stage('Push Image to ECR') {
+            steps {
+                sh '''
+                    docker push ${ECR_IMAGE}:${IMAGE_TAG}
+                   '''
+            }
+        }
+    }
+        post {
+        success {
+            echo 'Docker image successfully pushed to AWS ECR!'
+        }
+
+        failure {
+            echo 'Pipeline failed. Please check Jenkins logs.'
+        }
+    }
+    
+}
